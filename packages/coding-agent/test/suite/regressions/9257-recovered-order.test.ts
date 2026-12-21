@@ -211,7 +211,12 @@ it("preserves mixed batch order after abort and recovery without duplicates", as
 					? `toolResult:${getMessageText(message)}`
 					: `custom:${message.customType}`,
 		);
-	expect(reopenedSequence).toContain("user:user steer");
-	expect(reopenedSequence).toContain("custom:senpi-task.mixed");
+	expect(reopenedSequence).toEqual([
+		"user:user prompt",
+		"toolResult:Tool execution aborted",
+		"user:recovery",
+		"user:user steer",
+		"custom:senpi-task.mixed",
+	]);
 	expect(reopenedSequence.filter((value) => value === "custom:senpi-task.mixed")).toHaveLength(1);
 });
