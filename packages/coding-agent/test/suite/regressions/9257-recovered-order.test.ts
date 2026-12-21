@@ -12,7 +12,10 @@ afterEach(() => {
 });
 
 it("persists hidden environment context before a recovered ticketed delivery", async () => {
-	const harness = await createBoundLifecycleHarness({ environmentContext: true, persistSession: true });
+	const harness = await createBoundLifecycleHarness({
+		environmentContext: true,
+		persistSession: true,
+	});
 	harnesses.push(harness);
 	harness.setResponses([fauxAssistantMessage("done")]);
 	const source = harness.session.workObligations.open("task:test", "children");
@@ -20,7 +23,11 @@ it("persists hidden environment context before a recovered ticketed delivery", a
 
 	await runToAgentIdle(harness, () =>
 		harness.session.sendCustomMessage(
-			{ customType: "senpi-task.completion", content: "delivery", display: false },
+			{
+				customType: "senpi-task.completion",
+				content: "delivery",
+				display: false,
+			},
 			{ triggerTurn: true, ticket },
 		),
 	);
@@ -85,7 +92,11 @@ it("keeps mixed pending message roles ordered across two live ticket admissions"
 	const unsubscribe = harness.session.subscribe((event) => {
 		if (event.type !== "message_end" || event.message.role !== "toolResult" || firstAdmission !== undefined) return;
 		firstAdmission = harness.session.sendCustomMessage(
-			{ customType: "senpi-task.first", content: "first delivery", display: false },
+			{
+				customType: "senpi-task.first",
+				content: "first delivery",
+				display: false,
+			},
 			{ triggerTurn: true, ticket: firstTicket },
 		);
 	});
@@ -93,7 +104,11 @@ it("keeps mixed pending message roles ordered across two live ticket admissions"
 		await harness.session.prompt("user prompt");
 		await firstAdmission;
 		secondAdmission = harness.session.sendCustomMessage(
-			{ customType: "senpi-task.second", content: "second delivery", display: false },
+			{
+				customType: "senpi-task.second",
+				content: "second delivery",
+				display: false,
+			},
 			{ triggerTurn: true, ticket: secondTicket },
 		);
 		await secondAdmission;
@@ -162,4 +177,146 @@ it("keeps mixed pending message roles ordered across two live ticket admissions"
 						: `custom:${message.customType}`,
 			),
 	).toEqual(["user:user prompt", "toolResult:tool-input", "custom:senpi-task.first", "custom:senpi-task.second"]);
+});
+
+const deferred = (): { promise: Promise<void>; resolve: () => void; reject: (error: unknown) => void } => {
+	let resolve!: () => void;
+	let reject!: (error: unknown) => void;
+	const promise = new Promise<void>((res, rej) => {
+		resolve = res;
+		reject = rej;
+	});
+	return { promise, resolve, reject };
+};
+
+it("flushes toolResult before a deferred ticket message starts", async () => {
+	const held = deferred();
+	const harness = await createBoundLifecycleHarness({
+		persistSession: true,
+		tools: [echo],
+		extensionFactories: [
+			(pi) => {
+				pi.on("message_end", async (event) => {
+					if (event.message.role === "toolResult") {
+						queueMicrotask(() => queueMicrotask(held.resolve));
+						await held.promise;
+					}
+				});
+			},
+		],
+	});
+	harnesses.push(harness);
+	harness.setResponses([
+		fauxAssistantMessage([{ ...fauxToolCall("echo", { value: "tool-input" }), id: "call-9257" }], {
+			stopReason: "toolUse",
+		}),
+		fauxAssistantMessage("reply"),
+	]);
+	const s = harness.session;
+	const source = s.workObligations.open("task:mixed", "children");
+	const ticket = source.transfer("omo-wake-queue:mixed").ticket();
+	const ticketStarted = deferred();
+	let admission: Promise<void> | undefined;
+	const unsubscribe = s.subscribe((event) => {
+		if (event.type === "message_end" && event.message.role === "toolResult")
+			admission = s.sendCustomMessage(
+				{
+					customType: "senpi-task.mixed",
+					content: "mixed delivery",
+					display: false,
+				},
+				{ triggerTurn: true, ticket },
+			);
+		if (event.type === "message_start" && event.message.role === "custom")
+			void (async () => {
+				try {
+					const entries = await harness.sessionManager.getEntries();
+					expect(entries.some((entry) => entry.type === "message" && entry.message.role === "toolResult")).toBe(
+						true,
+					);
+					ticketStarted.resolve();
+				} catch (error) {
+					ticketStarted.reject(error);
+				}
+			})();
+	});
+	try {
+		await s.prompt("user prompt");
+		await admission;
+		await ticketStarted.promise;
+	} finally {
+		unsubscribe();
+	}
+});
+
+it("preserves order after abort and steer recovery without duplicates", async () => {
+	const harness = await createBoundLifecycleHarness({
+		persistSession: true,
+		tools: [echo],
+	});
+	harnesses.push(harness);
+	harness.setResponses([
+		fauxAssistantMessage([{ ...fauxToolCall("echo", { value: "tool-input" }), id: "call-9257" }], {
+			stopReason: "toolUse",
+		}),
+		fauxAssistantMessage("first reply"),
+		fauxAssistantMessage("second reply"),
+	]);
+
+	const s = harness.session;
+	const firstTicket = s.workObligations.open("task:first", "children").transfer("queue:first").ticket();
+	const secondTicket = s.workObligations.open("task:second", "children").transfer("queue:second").ticket();
+	let firstAdmission: Promise<void> | undefined;
+	let secondAdmission: Promise<void> | undefined;
+	let aborted = false;
+	const unsubscribe = s.subscribe((event) => {
+		if (event.type === "message_end" && event.message.role === "toolResult" && firstAdmission === undefined) {
+			firstAdmission = s.sendCustomMessage(
+				{
+					customType: "senpi-task.first",
+					content: "first delivery",
+					display: false,
+				},
+				{ triggerTurn: true, ticket: firstTicket },
+			);
+		}
+		if (event.type === "message_start" && event.message.role === "custom" && !aborted) {
+			aborted = true;
+			void s.abort();
+		}
+	});
+	try {
+		await s.prompt("user prompt");
+		await firstAdmission;
+		secondAdmission = s.sendCustomMessage(
+			{
+				customType: "senpi-task.second",
+				content: "second delivery",
+				display: false,
+			},
+			{ triggerTurn: true, ticket: secondTicket },
+		);
+		await secondAdmission;
+		await runToAgentIdle(harness, async () => {});
+	} finally {
+		unsubscribe();
+	}
+
+	const entries = await harness.sessionManager.getEntries();
+	const sequence = entries
+		.filter(
+			(entry) =>
+				(entry.type === "message" && (entry.message.role === "user" || entry.message.role === "toolResult")) ||
+				(entry.type === "custom_message" &&
+					(entry.customType === "senpi-task.first" || entry.customType === "senpi-task.second")),
+		)
+		.map((entry) => {
+			if (entry.type === "custom_message") return entry.customType;
+			if (entry.type !== "message") throw new Error("unexpected entry");
+			return entry.message.role === "user"
+				? `user:${getMessageText(entry.message)}`
+				: `toolResult:${getMessageText(entry.message)}`;
+		});
+	expect(sequence).toEqual(["user:user prompt", "toolResult:tool-input", "senpi-task.first", "senpi-task.second"]);
+	expect(sequence.filter((value) => value === "toolResult:tool-input")).toHaveLength(1);
 });
