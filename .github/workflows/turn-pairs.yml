@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: {"kind":["smoke","reads"],"n":[1],"side":[{"name":"compaction","sha":"8b6213080db81c450ecad4219b93eb3271a231e6"},{"name":"todo","sha":"4de40e6766b5b4eb47554b1cd597e424f54a54cd"}]}
+      matrix: {"include":[{"kind":"long","n":1,"side":{"name":"compaction","sha":"8b6213080db81c450ecad4219b93eb3271a231e6"}},{"kind":"long","n":2,"side":{"name":"compaction","sha":"8b6213080db81c450ecad4219b93eb3271a231e6"}},{"kind":"long","n":3,"side":{"name":"compaction","sha":"8b6213080db81c450ecad4219b93eb3271a231e6"}},{"kind":"mixed","n":1,"side":{"name":"compaction","sha":"8b6213080db81c450ecad4219b93eb3271a231e6"}},{"kind":"long","n":1,"side":{"name":"todo","sha":"9e58af436b5da6f684839d44d931633fe255139a"}},{"kind":"long","n":2,"side":{"name":"todo","sha":"9e58af436b5da6f684839d44d931633fe255139a"}},{"kind":"long","n":3,"side":{"name":"todo","sha":"9e58af436b5da6f684839d44d931633fe255139a"}},{"kind":"mixed","n":1,"side":{"name":"todo","sha":"9e58af436b5da6f684839d44d931633fe255139a"}},{"kind":"long","n":1,"side":{"name":"same","sha":"9a75a494abd443b6dcd52ad84b382e34b5a78344"}},{"kind":"long","n":2,"side":{"name":"same","sha":"9a75a494abd443b6dcd52ad84b382e34b5a78344"}},{"kind":"long","n":3,"side":{"name":"same","sha":"9a75a494abd443b6dcd52ad84b382e34b5a78344"}},{"kind":"mixed","n":1,"side":{"name":"same","sha":"9a75a494abd443b6dcd52ad84b382e34b5a78344"}}]}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: tools, persist-credentials: false, sparse-checkout: turn-bench }
