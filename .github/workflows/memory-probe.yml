@@ -1,0 +1,60 @@
+name: Memory probe
+on:
+  push:
+    branches: ['suite-check/tool-memory-probe*']
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.5.0"
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Lay out old, new and candidate trees
+        shell: bash
+        run: |
+          cp -a "$PWD" ../old && cp -a "$PWD" ../cand
+          for t in old cand; do (cd ../$t && git checkout -q 76118fb6e0cdeefddb2d230c617743ed60de44ed -- packages); done
+          cp probe/candidate-output-guard.ts ../cand/packages/coding-agent/src/core/extensions/builtin/mcp/guard/output-guard.ts
+      - name: Probes
+        shell: bash
+        run: |
+          set +e
+          old="$(cd ../old && pwd)"; cand="$(cd ../cand && pwd)"; new="$PWD"
+          for i in 1 2 3; do
+            for m in drop keep slice; do bun probe/rope.ts $m 150; done
+            bun probe/rope.ts keep 500; bun probe/rope.ts slice 500
+            bun probe/guard.ts "$old" make; bun probe/guard.ts "$old" guard | sed 's/^/OLD /'; bun probe/guard.ts "$cand" guard | sed 's/^/CAND /'
+          done
+          bun probe/patch-parity.ts "$old" "$new" | sed 's/^/PATCH_PARITY /'
+          bun probe/guard-parity.ts "$old" "$cand"
+      - name: Retention test on the old code (must fail)
+        shell: bash
+        run: |
+          cd ../old/packages/coding-agent
+          if node ../../scripts/run-tests.mjs vitest run test/suite/gpt-apply-patch-call-retention.test.ts; then echo OLD_PASSED_UNEXPECTEDLY; exit 1; else echo OLD_FAILED_AS_EXPECTED; fi
+      - name: Related tests on the new code
+        shell: bash
+        run: |
+          cd packages/coding-agent
+          node ../../scripts/run-tests.mjs vitest run test/suite/gpt-apply-patch test/suite/regressions/648-apply test/suite/regressions/2656-apply test/suite/regressions/tui-apply test/suite/regressions/omo-16922 test/suite/tool-card
+      - name: Output guard tests on the candidate
+        shell: bash
+        run: |
+          cd ../cand/packages/coding-agent
+          node ../../scripts/run-tests.mjs vitest run test/mcp/output-guard.test.ts test/mcp-session-isolation.test.ts
