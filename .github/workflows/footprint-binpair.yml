@@ -1,0 +1,40 @@
+name: footprint-binary-pair
+on:
+  push:
+    branches: ["suite-check/base-footprint-binpair*"]
+permissions:
+  contents: read
+jobs:
+  pair:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, order: oldA new oldB }
+          - { os: ubuntu-latest, order: new oldA oldB }
+          - { os: ubuntu-latest, order: oldA oldB new }
+          - { os: macos-latest, order: oldA new oldB }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, filter: "blob:none", persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: code-yeongyu/oh-my-openagent, ref: 18a069350e430ddea5bff76b3a76c7eb1ca183ff, path: plugin-src, filter: "blob:none", sparse-checkout: packages/omo-senpi/plugin, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "24" }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: "1.5.0" }
+      - run: mv plugin-src "$RUNNER_TEMP/plugin-src" && npm ci --ignore-scripts && npm run build && npm --prefix packages/coding-agent run build:binary
+      - name: Build the unchanged tree
+        run: |
+          cp -a "$PWD" "$RUNNER_TEMP/base" && cd "$RUNNER_TEMP/base"
+          git checkout -q 76118fb6e0cdeefddb2d230c617743ed60de44ed -- packages && npm run build && npm --prefix packages/coding-agent run build:binary
+      - name: Sixty turns, three runs
+        shell: bash
+        run: |
+          for n in ${{ matrix.order }}; do
+            t="$RUNNER_TEMP/base"; [ $n = new ] && t="$PWD"
+            bun probe/pair.ts $n "$t/packages/coding-agent/dist/pi" "$RUNNER_TEMP/plugin-src/packages/omo-senpi/plugin/extensions/omo.js" 60 "$RUNNER_TEMP/out" | cut -c1-3000 || echo "RUN_FAILED $n"
+          done
+          bun probe/judge.ts "$RUNNER_TEMP/out"
