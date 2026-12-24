@@ -3,7 +3,7 @@
  * entry is a skeleton naming its line in the file (senpi#7775), and long strings appended since are resident-store
  * tokens. A read takes the entries it answers with and materializes them here: every skeleton of the batch is filled
  * from its line, read through one file handle per index in file order, and resident tokens resolve as they always did.
- * Nothing is kept once the read returns; the caller owns what it gets.
+ * The caller owns what it gets. A read of a batch may leave its parsed lines to the next one (`session-held-lines.ts`).
  */
 import { RESIDENT_STRING_PREFIX, type ResidentStringStore } from "./session-resident-store.ts";
 import { overlaySkeleton, skeletonLine } from "./session-entry-skeleton.ts";
@@ -17,6 +17,8 @@ export interface SessionBodySource {
 	readonly pagers: readonly SessionFilePages[];
 	/** The caller is folding the complete history in append order. */
 	readonly sequential?: boolean;
+	/** The session's revision the read answers for; a read without one neither takes nor leaves held lines. */
+	readonly revision?: number;
 	/** The persisted entries for `ids`, parsed from the file whole: the recovery for a string gone from the store. */
 	readonly recover: (ids: ReadonlySet<string>, signal: AbortSignal) => Promise<ReadonlyMap<string, SessionEntry>>;
 	/** A line parsed from the file, with what loading takes out of every entry taken out (its call keys). */
@@ -128,7 +130,7 @@ export class SessionBodyReader {
 			const pager = this.pagers.find((candidate) => candidate.token === token);
 			if (pager === undefined) throw new SessionTranscriptUnreadableError(firstId);
 			const file = await abortable(this.fileOf(pager, firstId), this.signal);
-			read.set(token, await abortable(file.readLines(lines), this.signal));
+			read.set(token, await abortable(file.readLines(lines, this.source.revision), this.signal));
 		}
 		const found = new Map<SessionEntry, { readonly line: FileEntry; readonly token: string }>();
 		for (const [entry, skeleton] of skeletons) {

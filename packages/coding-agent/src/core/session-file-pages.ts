@@ -12,6 +12,7 @@
 import { open } from "node:fs/promises";
 import type { SessionEntryPager } from "./session-entry-file.ts";
 import { entrySkeleton, historyStub } from "./session-entry-skeleton.ts";
+import { HeldSessionLines } from "./session-held-lines.ts";
 import { LoadFolds } from "./session-history-reduce.ts";
 import type { FileEntry } from "./session-manager.ts";
 import { type PagedLine, SessionPageReader } from "./session-page-reader.ts";
@@ -47,6 +48,7 @@ export class SessionFilePages implements SessionEntryPager {
 	private pagingOn = false;
 	/** The registered synchronous folds, fed each entry of a paged load with its bodies before it is reduced. */
 	readonly folds: LoadFolds | undefined;
+	readonly heldLines = new HeldSessionLines();
 
 	constructor(
 		filePath: string,
@@ -92,6 +94,10 @@ export class SessionFilePages implements SessionEntryPager {
 	lineAt(index: number, id: string): PagedLine | undefined {
 		if (!(index >= 0 && index < this.size)) return undefined;
 		return { id, offset: this.offsets[index] ?? 0, length: this.lengths[index] ?? 0 };
+	}
+
+	lineLength(index: number): number {
+		return this.lengths[index] ?? 0;
 	}
 
 	/** One read session over the file: a handle, a reused buffer, and at most one re-index. */
@@ -141,9 +147,24 @@ export class SessionPageFile {
 	/**
 	 * The entries the line indexes name (each with the id its skeleton holds), parsed from the file in file order. Lines
 	 * that no longer hold their entry make the file be indexed again (once per read session); a line still unreadable
-	 * then rejects with `SessionTranscriptUnreadableError`.
+	 * then rejects with `SessionTranscriptUnreadableError`. With the session's `revision`, lines an earlier read parsed at
+	 * the same revision and state of the file are not parsed again.
 	 */
-	async readLines(lines: ReadonlyMap<number, string>): Promise<Map<number, FileEntry>> {
+	async readLines(lines: ReadonlyMap<number, string>, revision?: number): Promise<Map<number, FileEntry>> {
+		if (revision === undefined) return this.parseLines(lines);
+		// Taken before the lines are read: a write in between gives the next read another stamp.
+		const stamp = `${revision}:${await this.reader.fileStamp()}`;
+		const held = this.pages.heldLines;
+		const entries = held.take(stamp, lines.keys());
+		const absent = new Map([...lines].filter(([index]) => !entries.has(index)));
+		if (absent.size === 0) return entries;
+		const parsed = await this.parseLines(absent);
+		held.hold(stamp, parsed, (index) => this.pages.lineLength(index));
+		for (const [index, entry] of parsed) entries.set(index, entry);
+		return entries;
+	}
+
+	private async parseLines(lines: ReadonlyMap<number, string>): Promise<Map<number, FileEntry>> {
 		const entries = new Map<number, FileEntry>();
 		let missing = await this.readLinesInto(lines, entries);
 		if (missing.size > 0 && !this.reindexed) {

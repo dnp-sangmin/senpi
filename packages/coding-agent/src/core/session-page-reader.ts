@@ -62,6 +62,12 @@ export class SessionPageReader {
 		return buffer.subarray(0, length);
 	}
 
+	/** Another file at the path, another size or a later write (by the filesystem's clock) gives another stamp. */
+	async fileStamp(): Promise<string> {
+		const { dev, ino, size, mtimeNs, ctimeNs } = await this.handle.stat({ bigint: true });
+		return `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
+	}
+
 	/**
 	 * Each line's entry as the file holds it now (senpi#7746); a line that is no longer that entry is absent. Lines close
 	 * together are read in one call, so a whole-history read costs a few large reads, not one per entry.

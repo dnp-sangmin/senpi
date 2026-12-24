@@ -23,6 +23,7 @@ describe("warm summary fit reads (senpi#5510)", () => {
 			const entries = await session.getBranch();
 			const kept = entries.slice(-2);
 			const anchor = anchorAt(kept[0].id, entries);
+			session.dropMaterializedCaches();
 			const pages = vi.spyOn(SessionPageReader.prototype, "readLines");
 			try {
 				expect(await session.getBranch(undefined, { warmAnchor: anchor })).toEqual(kept);

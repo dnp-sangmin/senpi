@@ -3038,6 +3038,7 @@ export class SessionManager {
 		// A spill still writing could recreate the directory after it is removed here: stop it, remove now, and
 		// remove again once it has settled, so the session's directory is final when whenBlobsReleased() resolves.
 		this.writeGuard.reset();
+		this._releaseHeldLines();
 		this.compactEntriesCache = null;
 		this.residentStore.stopSpills();
 		this._releaseBlobsDirUnlessShared();
@@ -3755,7 +3756,7 @@ export class SessionManager {
 		signal: AbortSignal | undefined,
 		sequential = false,
 	): AsyncGenerator<SessionEntry, void, undefined> {
-		const reader = this._openReader(signal, sequential);
+		const reader = this._openReader(signal, { sequential });
 		// Several rows can now resolve without a trip through the filesystem. Keep sockets and timers running.
 		const slicer = sequential ? new EventLoopSlicer() : undefined;
 		try {
@@ -3772,7 +3773,7 @@ export class SessionManager {
 
 	/** One awaited read: a reader over the indexes the session's entries may name, closed when `read` settles. */
 	private async _read<T>(options: ReadOptions | undefined, read: (reader: SessionBodyReader) => Promise<T>): Promise<T> {
-		const reader = this._openReader(options?.signal);
+		const reader = this._openReader(options?.signal, { revision: this.mutationCount });
 		try {
 			return await read(reader);
 		} finally {
@@ -3780,14 +3781,17 @@ export class SessionManager {
 		}
 	}
 
-	private _openReader(signal: AbortSignal | undefined, sequential = false): SessionBodyReader {
+	private _openReader(
+		signal: AbortSignal | undefined,
+		read: { readonly sequential?: boolean; readonly revision?: number },
+	): SessionBodyReader {
 		const sessionFile = this.sessionFile;
 		const pagers = [this.pages, this.pagedHistory?.pages].filter((pages) => pages !== undefined);
 		const reader = new SessionBodyReader(
 			{
 				residentStore: this.residentStore,
 				pagers,
-				sequential,
+				...read,
 				recover: async (ids, readSignal) => {
 					const found = new Map<string, SessionEntry>();
 					if (sessionFile === undefined) return found;
@@ -3811,12 +3815,19 @@ export class SessionManager {
 		void reader.close();
 	}
 
+	private _releaseHeldLines(): void {
+		this.pages?.heldLines.release();
+		this.pagedHistory?.pages?.heldLines.release();
+	}
+
 	/**
-	 * Drops the session's structural memos: the token-bearing entry list and a trimmed mirror's whole history. They hold
-	 * no paged body (senpi#3968), but a trimmed mirror's whole history costs memory per entry of the file, so it goes when
-	 * the session settles idle; the next full-history read takes it from the file again.
+	 * Drops the lines held for the next read and the session's structural memos: the token-bearing entry list and a
+	 * trimmed mirror's whole history. The memos hold no paged body (senpi#3968), but a trimmed mirror's whole history
+	 * costs memory per entry of the file, so it goes when the session settles idle; the next full-history read takes it
+	 * from the file again.
 	 */
 	dropMaterializedCaches(): void {
+		this._releaseHeldLines();
 		this.compactEntriesCache = null;
 		this.pagedHistory = null;
 	}
