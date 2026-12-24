@@ -12,8 +12,10 @@ import { ESCAPED_TURNS, escaped, writeEscapedSession } from "./3968-fixtures.ts"
 // from the file as it is now.
 const ALL_BODIES = Array.from({ length: ESCAPED_TURNS }, (_, turn) => escaped(turn));
 
-function bodyOf(entry: SessionEntry): string {
-	if (entry.type !== "message" || entry.message.role !== "toolResult") return "";
+const idOf = (turn: number) => (turn + 1).toString(16).padStart(8, "0");
+
+function bodyOf(entry: SessionEntry | undefined): string {
+	if (entry?.type !== "message" || entry.message.role !== "toolResult") return "";
 	const part = entry.message.content[0];
 	return part?.type === "text" ? part.text : "";
 }
@@ -100,13 +102,13 @@ describe("reads of an unchanged session reuse its parsed lines", () => {
 	});
 
 	it.each(["in place", "by replacing the file"] as const)("answers a body another process changed %s", async (how) => {
-		expect(bodyOf((await manager.getBranch())[7]!)).toBe(escaped(7));
+		expect(bodyOf((await manager.getBranch())[7])).toBe(escaped(7));
 
 		changeBodyInAnotherProcess(file, how);
 
 		const branch = await manager.getBranch();
-		expect(bodyOf(branch[7]!)).toBe(escaped(7).replace("const label", "CONST LABEL"));
-		expect(bodyOf(branch[8]!)).toBe(escaped(8));
+		expect(bodyOf(branch[7])).toBe(escaped(7).replace("const label", "CONST LABEL"));
+		expect(bodyOf(branch[8])).toBe(escaped(8));
 	});
 
 	it("answers a body another process changed while the read before it ran", async () => {
@@ -120,15 +122,15 @@ describe("reads of an unchanged session reuse its parsed lines", () => {
 			changeBodyInAnotherProcess(file, "in place");
 			return parsed;
 		});
-		expect(bodyOf((await manager.getBranch())[7]!)).toBe(escaped(7));
+		expect(bodyOf((await manager.getBranch())[7])).toBe(escaped(7));
 
-		expect(bodyOf((await manager.getBranch())[7]!)).toBe(escaped(7).replace("const label", "CONST LABEL"));
+		expect(bodyOf((await manager.getBranch())[7])).toBe(escaped(7).replace("const label", "CONST LABEL"));
 	});
 
 	it("parses the lines again once the session itself changed", async () => {
-		const ids = (await manager.getBranch()).map((entry) => entry.id);
+		await manager.getBranch();
 
-		manager.branch(ids[9]!);
+		manager.branch(idOf(9));
 
 		expect(await linesParsedBy(() => manager.getBranch())).toBe(10);
 	});
@@ -142,30 +144,30 @@ describe("reads of an unchanged session reuse its parsed lines", () => {
 	});
 
 	it("answers as a reopened session after an append and a compaction", async () => {
-		const ids = (await manager.getBranch()).map((entry) => entry.id);
+		await manager.getBranch();
 
 		manager.appendMessage(userMsg("one more question"));
 		manager.appendMessage(assistantMsg("one more answer"));
 		await expectAnswersAsReopened();
 
-		manager.appendCompaction("what happened so far", ids[40]!, 1000);
+		manager.appendCompaction("what happened so far", idOf(40), 1000);
 		await expectAnswersAsReopened();
 		manager.appendMessage(userMsg("after the compaction"));
 		await expectAnswersAsReopened();
 	});
 
 	it("follows a move to another branch, a rollback and the way back", async () => {
-		const ids = (await manager.getBranch()).map((entry) => entry.id);
+		await manager.getBranch();
 
-		manager.branch(ids[9]!);
+		manager.branch(idOf(9));
 		expect((await manager.getBranch()).map(bodyOf)).toEqual(ALL_BODIES.slice(0, 10));
 		manager.resetLeaf();
 		expect(await manager.getBranch()).toEqual([]);
-		manager.branch(ids[4]!);
+		manager.branch(idOf(4));
 		manager.appendMessage(userMsg("another way"));
 		expect((await manager.getBranch()).slice(0, 5).map(bodyOf)).toEqual(ALL_BODIES.slice(0, 5));
 		await expectAnswersAsReopened();
-		manager.branch(ids.at(-1)!);
+		manager.branch(idOf(ESCAPED_TURNS - 1));
 		expect((await manager.getBranch()).map(bodyOf)).toEqual(ALL_BODIES);
 	});
 
