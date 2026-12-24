@@ -28,17 +28,33 @@ sys.path.insert(0, HERE)
 from stable import hasher
 ALLOWED = os.path.dirname(HERE) + "/"
 MB = 1024 * 1024
-FOOTPRINT_LIMIT = 2048 * MB
+FOOTPRINT_LIMIT = 1536 * MB
 out = os.path.abspath(sys.argv[1])
 assert out.startswith(ALLOWED + "runs/"), "output must stay in this lane's runs folder"
 opt: dict[str, Any] = {"runtime": None, "memory": None, "turns": 20, "gap": 6, "idle": 20, "rounds": 3, "words": 400, "rate": 400, "filekb": 40, "bigturns": None, "smallkb": 1, "settle_every": 0, "settle_s": 20, "maintenance": {}, "omo": {}, "settings": {}, "env": {}, "args": [], "report": True, "vmmap": True, "end_idle": None, "cancel_at": [], "resize_at": [], "reopen_at": [], "context_window": 4000000, "keep_session": False, "seed_session": None, "seed_mb": 0, "seed_kb": None, "probe_turns": 0, "probe_rounds": 1, "cmd": None}
 opt.update(json.loads(sys.argv[2]))
 assert opt["runtime"].startswith(ALLOWED), "run only this lane's copy of the runtime"
 assert opt["memory"] is None or opt["memory"].startswith(ALLOWED), "use only a synthetic memory"
-lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+LINUX = sys.platform == "linux"
+lib = None if LINUX else ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+
+
+def linux_usage(pid):
+    # Anonymous memory plus swap stands in for macOS phys_footprint; both sides of a pair use the same figure.
+    try:
+        status = dict(line.split(":", 1) for line in open(f"/proc/{pid}/status") if ":" in line)
+        ticks = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
+    except (FileNotFoundError, ProcessLookupError):
+        raise ProcessLookupError(pid) from None
+    if "VmRSS" not in status:
+        raise ProcessLookupError(pid)
+    kb = lambda key: int(status[key].split()[0]) * 1024 if key in status else 0
+    return {"fp": kb("RssAnon") + kb("VmSwap"), "rss": kb("VmRSS"), "max": kb("VmHWM"), "cpu": (int(ticks[11]) + int(ticks[12])) / os.sysconf("SC_CLK_TCK")}
 
 
 def usage(pid):
+    if LINUX:
+        return linux_usage(pid)
     b = (ctypes.c_uint64 * 64)()
     if lib.proc_pid_rusage(pid, 4, ctypes.byref(b)):
         raise ProcessLookupError(pid)
@@ -46,6 +62,9 @@ def usage(pid):
 
 
 def pressure_level():
+    if LINUX:
+        free = next(int(line.split()[1]) for line in open("/proc/meminfo") if line.startswith("MemAvailable"))
+        return 4 if free < 1024 * 1024 else 1
     value, size = ctypes.c_int(0), ctypes.c_size_t(4)
     if lib.sysctlbyname(b"kern.memorystatus_vm_pressure_level", ctypes.byref(value), ctypes.byref(size), None, 0):
         return 0
@@ -196,7 +215,7 @@ env = {"HOME": home, "PATH": os.environ["PATH"], "TMPDIR": tmp, "SENPI_CODING_AG
 version = os.path.basename(opt["runtime"].rstrip("/"))
 runtime = f"{home}/.omo/binary-runtime/{version}"
 os.makedirs(os.path.dirname(runtime), mode=0o700)
-subprocess.run(["cp", "-cR", opt["runtime"], runtime], check=True)
+subprocess.run(["cp", "-R" if LINUX else "-cR", opt["runtime"], runtime], check=True)
 in_runtime = lambda parts: [part.replace("{runtime}", runtime) for part in parts]
 launcher = in_runtime(opt["cmd"]) if opt["cmd"] else [runtime + "/omo"]
 launcher[0] = shutil.which(launcher[0]) or launcher[0]

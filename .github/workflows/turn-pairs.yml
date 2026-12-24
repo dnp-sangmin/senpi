@@ -9,19 +9,19 @@ permissions:
 
 jobs:
   pair:
-    name: ${{ matrix.kind }} ${{ matrix.side.name }} ${{ matrix.n }}
-    runs-on: macos-latest
-    timeout-minutes: 60
+    name: ${{ matrix.side }} ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix: {"include":[{"kind":"long","n":1,"side":{"name":"compaction","sha":"8b6213080db81c450ecad4219b93eb3271a231e6"}},{"kind":"long","n":2,"side":{"name":"compaction","sha":"8b6213080db81c450ecad4219b93eb3271a231e6"}},{"kind":"long","n":3,"side":{"name":"compaction","sha":"8b6213080db81c450ecad4219b93eb3271a231e6"}},{"kind":"mixed","n":1,"side":{"name":"compaction","sha":"8b6213080db81c450ecad4219b93eb3271a231e6"}},{"kind":"long","n":1,"side":{"name":"todo","sha":"9e58af436b5da6f684839d44d931633fe255139a"}},{"kind":"long","n":2,"side":{"name":"todo","sha":"9e58af436b5da6f684839d44d931633fe255139a"}},{"kind":"long","n":3,"side":{"name":"todo","sha":"9e58af436b5da6f684839d44d931633fe255139a"}},{"kind":"mixed","n":1,"side":{"name":"todo","sha":"9e58af436b5da6f684839d44d931633fe255139a"}},{"kind":"long","n":1,"side":{"name":"same","sha":"9a75a494abd443b6dcd52ad84b382e34b5a78344"}},{"kind":"long","n":2,"side":{"name":"same","sha":"9a75a494abd443b6dcd52ad84b382e34b5a78344"}},{"kind":"long","n":3,"side":{"name":"same","sha":"9a75a494abd443b6dcd52ad84b382e34b5a78344"}},{"kind":"mixed","n":1,"side":{"name":"same","sha":"9a75a494abd443b6dcd52ad84b382e34b5a78344"}}]}
+      matrix: {"include":[{"side":"compaction","sha":"8b6213080db81c450ecad4219b93eb3271a231e6","part":"a","pairs":"smoke:1 long:1 long:2"},{"side":"compaction","sha":"8b6213080db81c450ecad4219b93eb3271a231e6","part":"b","pairs":"long:3 mixed:1 reads:1"},{"side":"todo","sha":"9e58af436b5da6f684839d44d931633fe255139a","part":"a","pairs":"smoke:1 long:1 long:2"},{"side":"todo","sha":"9e58af436b5da6f684839d44d931633fe255139a","part":"b","pairs":"long:3 mixed:1 reads:1"},{"side":"same","sha":"9a75a494abd443b6dcd52ad84b382e34b5a78344","part":"a","pairs":"smoke:1 long:1 long:2"},{"side":"same","sha":"9a75a494abd443b6dcd52ad84b382e34b5a78344","part":"b","pairs":"long:3 mixed:1 reads:1"}]}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: tools, persist-credentials: false, sparse-checkout: turn-bench }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: wt/senpi-base, ref: 9a75a494abd443b6dcd52ad84b382e34b5a78344, filter: "blob:none", persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { path: wt/senpi, ref: "${{ matrix.side.sha }}", filter: "blob:none", persist-credentials: false }
+        with: { path: wt/senpi, ref: "${{ matrix.sha }}", filter: "blob:none", persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: "24" }
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -30,5 +30,5 @@ jobs:
         run: |
           cp -R tools/turn-bench turn-bench
           for d in senpi-base senpi; do (cd wt/$d && npm ci --ignore-scripts > ../../install-$d.log 2>&1 && npm run build > ../../build-$d.log 2>&1) || { tail -40 install-$d.log build-$d.log; exit 1; }; done
-      - name: Run the pair
-        run: bash turn-bench/pair.sh "${{ matrix.kind }}" "${{ matrix.n }}"
+      - name: Run the pairs
+        run: for p in ${{ matrix.pairs }}; do bash turn-bench/pair.sh "${p%:*}" "${p#*:}"; done
