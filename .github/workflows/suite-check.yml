@@ -1,0 +1,9 @@
+name: suite-check
+on:
+  push:
+    branches: ["suite-check/base-footprint-suite*"]
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
