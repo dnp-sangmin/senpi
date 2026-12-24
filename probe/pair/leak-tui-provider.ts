@@ -1,4 +1,4 @@
-// Lane dec24-leak-tui-render: scripted provider for the TUI-on vs TUI-off footprint comparison. Synthetic content only.
+// scripted provider for the TUI-on vs TUI-off footprint comparison. Synthetic content only.
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync } from "node:fs";
 import { heapStats } from "bun:jsc";

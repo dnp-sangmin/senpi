@@ -1,4 +1,4 @@
-// Lane dec24-leak-tui-render: one scripted TUI session for the before/after stability table.
+// one scripted TUI session for the before/after stability table.
 // It records what the lead's seven criteria compare: the requests sent to the model, the saved session, the text the
 // terminal ends up showing, the turns that ended, CPU, the longest event-loop stall and memory.
 //
