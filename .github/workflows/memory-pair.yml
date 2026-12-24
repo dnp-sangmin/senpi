@@ -1,7 +1,7 @@
-name: Sixty-turn pair
+name: Turn count check
 on:
   push:
-    branches: ['suite-check/tool-memory-pair*']
+    branches: ['suite-check/tool-memory-turns']
 permissions:
   contents: read
 jobs:
@@ -10,11 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - order: oldA new oldB
-          - order: new oldA oldB
-          - order: oldA oldB new
+          - order: oldA new
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -36,6 +34,6 @@ jobs:
           export LEAK_TOOL_MIX=patch
           for n in ${{ matrix.order }}; do
             t=senpi-base; [ $n = new ] && t=senpi
-            bun probe/pair/leak-tui-qa.ts --wt "$RUNNER_TEMP/wt/$t" --label $n --turns 60 --settle-ms 500 --idle 20 --cap-mb 1500 --tmp "$RUNNER_TEMP/q" --out "$RUNNER_TEMP/out" | cut -c1-1500 || echo "RUN_FAILED $n"
+            bun probe/pair/leak-tui-qa.ts --wt "$RUNNER_TEMP/wt/$t" --label $n --turns 3 --settle-ms 500 --idle 5 --cap-mb 1500 --tmp "$RUNNER_TEMP/q" --out "$RUNNER_TEMP/out" | cut -c1-1500 || echo "RUN_FAILED $n"
           done
-          bun probe/pair/judge.ts "$RUNNER_TEMP/out" oldA oldB new
+          for n in oldA new; do echo "TURNSTEP $n $(cut -d' ' -f1 "$RUNNER_TEMP/out/$n.requests.txt" | sort | uniq -c | tr -s ' \n' ' ;')"; done
