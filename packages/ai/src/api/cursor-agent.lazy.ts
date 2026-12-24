@@ -32,20 +32,21 @@ type CursorAgentModule = ProviderStreams & {
 	>;
 };
 
-let cursorAgentModuleOverride: CursorAgentModule | undefined;
+let cursorAgentModuleOverride: (() => CursorAgentModule | Promise<CursorAgentModule>) | undefined;
 
 /**
  * Overrides the dynamically imported cursor-agent implementation. Used by the
  * Bun binary build, where the variable-specifier import cannot be bundled;
- * the build registers a statically imported module instead.
+ * the build registers a bundled module instead: the module itself, or a loader
+ * that runs on first use.
  */
-export function setCursorAgentProviderModule(module: CursorAgentModule): void {
-	cursorAgentModuleOverride = module;
+export function setCursorAgentProviderModule(module: CursorAgentModule | (() => Promise<CursorAgentModule>)): void {
+	cursorAgentModuleOverride = typeof module === "function" ? module : () => module;
 }
 
 /** Loads the Node-only cursor-agent module (stream + model discovery). */
 export const loadCursorAgentModule = async (): Promise<CursorAgentModule> =>
-	cursorAgentModuleOverride ?? ((await importNodeOnlyApi("./cursor-agent.ts")) as CursorAgentModule);
+	cursorAgentModuleOverride?.() ?? ((await importNodeOnlyApi("./cursor-agent.ts")) as CursorAgentModule);
 
 /** Lazy wrapper: keeps the Node-only Cursor agent transport out of eager import graphs. */
 export const cursorAgentApi = (): ProviderStreams => lazyApi(loadCursorAgentModule);

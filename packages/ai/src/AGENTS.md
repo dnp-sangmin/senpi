@@ -12,7 +12,7 @@ Entry-surface discipline and the API-provider scope model.
 | `images.ts` | Image generation; resolves `model.api` through `getImagesApiProvider`, triggers image registration via side-effect import | Image generation |
 | `cli.ts` | Node CLI (`#!/usr/bin/env node`) | Auth flows from the shell |
 | `oauth.ts` / `bun-oauth.ts` | OAuth types and loader registration / static OAuth flows for the Bun binary | OAuth surfaces |
-| `bedrock-provider.ts`, `cursor-agent-provider.ts`, `devin-provider.ts` | Static Node-only modules the Bun binary installs over the lazy wrappers | `packages/coding-agent/src/bun/runtime-modules.ts` |
+| `bedrock-provider.ts`, `cursor-agent-provider.ts`, `devin-provider.ts` | Node-only modules the Bun binary bundles and loads on first use, through the lazy wrappers | `packages/coding-agent/src/bun/runtime-modules.ts` |
 | `node/provider-scope.ts` | Node-only subpath, not reachable from the root | Installing a provider scope |
 
 ## PROVIDER SCOPE (api-registry.ts)

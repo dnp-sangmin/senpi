@@ -6,7 +6,7 @@ Wire protocol implementations and stream adapters. An implementation `<api>.ts` 
 
 - Chat wrappers use `lazyApi()` from `lazy.ts`. Image wrappers expose `generateImages` and classifier wrappers (`typesafe-system-one`, `cloudflare-workers-ai-system-one`) expose `classify`. A setup failure must end the returned stream with an error event, not throw.
 - Inside this directory, only `.lazy.ts` files may use `import()`. Concrete modules use top-level imports.
-- `bedrock-converse-stream`, `cursor-agent` and `devin-agent` are Node-only. Their wrappers import through a variable specifier so bundlers cannot follow it, and the Bun binary installs static modules instead through `packages/coding-agent/src/bun/runtime-modules.ts`. A new Node-only API needs both halves.
+- `bedrock-converse-stream`, `cursor-agent` and `devin-agent` are Node-only. Their wrappers import through a variable specifier so bundlers cannot follow it, and the Bun binary installs bundled modules instead through `packages/coding-agent/src/bun/runtime-modules.ts`, which loads each one on first use. A new Node-only API needs both halves.
 - A new chat API must also be added to `BUILTIN_APIS` in `../compat.ts`, and to `KnownApi` and `ApiOptionsMap` in `../types.ts`.
 - `openai-codex-responses.ts` loads in browser/Vite builds, so it cannot import `node:os` or `node:zlib` at the top level. It uses `process.getBuiltinModule` behind a runtime check. Keep that and its `NEVER convert to top-level runtime imports` comment. The same applies to any other module consumed in browser builds.
 
